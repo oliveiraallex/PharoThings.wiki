@@ -1,4 +1,14 @@
-Porting the IoT framework **PharoThings** — and its full dependency chain: **TelePharo**, **Seamless**, **Calypso**, **Mocketry**, **Ghost**, **StateSpecs**, **Basys**, **ObjectStatistics**, **TostSerializer**, **ObjectTravel**, **ReadWriteLock**, **TCPServer**, **Firmata**, **WiringPi** — to run on **Pharo 13**.
+## Porting the Pharo IoT suite from Pharo 9 to Pharo 13
+
+**PharoThings** — and its full dependency chain: **TelePharo**, **Seamless**, **Calypso**, **Mocketry**, **Ghost**, **StateSpecs**, **Basys**, **ObjectStatistics**, **TostSerializer**, **ObjectTravel**, **ReadWriteLock**, **TCPServer**, **Firmata**, **WiringPi** — to run on **Pharo 13**.
+
+> Consolidated porting reference document for the PharoThings + TelePharo + Seamless stack, covering the migration from Pharo 9 to Pharo 13. Written from a direct investigation of the breakages encountered when loading the original packages into a Pharo 13 image — every incompatibility documented here was observed in a real image, not inferred. Where a fix was applied, the before/after is shown explicitly.
+>
+> This is the English version 2 (v2-EN) of the consolidated document. It assumes the reader already knows what PharoThings, Seamless, and TelePharo do — the three individual "How it works" documents in this series cover the internal architecture of each project. This document focuses exclusively on **what changed between Pharo 9 and Pharo 13** and what needs to be done to make the stack work again.
+>
+> Covers: deprecated APIs, removed classes, changed method signatures, Inspector migration (`GTTools` → `StInspector`), Spec1 → Spec2 incompatibilities, and any Metacello/Iceberg loading issues encountered during the port.
+>
+> *This document was generated using AI assistance. Created, manual reviewed and adjusted by: Allex OLIVEIRA*
 
 **Current status, in one sentence: `BaselineOfPharoThings` loads completely on a fresh Pharo 13.1.0SNAPSHOT image, from the `LocalDev` group all the way to `RemoteDev`/`RemoteDevServer`, with only expected, non-blocking warnings remaining — no fatal `Error` blocks the load anymore.** This is the furthest point the project has reached so far; the rest of this document details the architecture, the road that got here, what was fixed, and what is still needed to consider the port functionally complete (not just loadable).
 
