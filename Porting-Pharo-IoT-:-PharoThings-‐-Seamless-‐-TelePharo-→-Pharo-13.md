@@ -7,8 +7,6 @@
 > This is the English version 2 (v2-EN) of the consolidated document. It assumes the reader already knows what PharoThings, Seamless, and TelePharo do — the three individual "How it works" documents in this series cover the internal architecture of each project. This document focuses exclusively on **what changed between Pharo 9 and Pharo 13** and what needs to be done to make the stack work again.
 >
 > Covers: deprecated APIs, removed classes, changed method signatures, Inspector migration (`GTTools` → `StInspector`), Spec1 → Spec2 incompatibilities, and any Metacello/Iceberg loading issues encountered during the port.
->
-> *This document was generated using AI assistance. Created, manual reviewed and adjusted by: Allex OLIVEIRA*
 
 **Current status, in one sentence: `BaselineOfPharoThings` loads completely on a fresh Pharo 13.1.0SNAPSHOT image, from the `LocalDev` group all the way to `RemoteDev`/`RemoteDevServer`, with only expected, non-blocking warnings remaining — no fatal `Error` blocks the load anymore.** This is the furthest point the project has reached so far; the rest of this document details the architecture, the road that got here, what was fixed, and what is still needed to consider the port functionally complete (not just loadable).
 
@@ -34,83 +32,61 @@ These sessions investigated the portability of PharoThings and its dependencies 
 
 ## 2. PharoThings, TelePharo and Seamless architecture
 
-- **PharoThings**: 3 layers (hardware-agnostic domain → abstract driver → concrete protocol/FFI). Core in `PharoThings-Hardware-Core`. Two drivers: `ArduinoFirmataDriver` (serial, Firmata) and `RpiWiringPiDriver` (direct FFI). Baseline groups: `LocalDev` (default), `RemoteDev`, `RemoteDevServer`.
-- **Seamless**: distributed transparent proxy built on Ghost (`GHObjectGhost`, `superclass: nil`), Basys (networking) and TostSerializer (serialization). Six transfer strategies — the one most relevant to this project is `defaultByValue` vs. `defaultByReference` (see section 9).
-- **TelePharo**: orchestrates Seamless+Calypso for a remote IDE. Hijacks the server's `UIManager`. The remote Playground compiles locally and actually executes on the server via `withArgs:executeMethod:`.
+- [How it works: PharoThings](https://github.com/oliveiraallex/PharoThings/wiki/How-it-works-1%E2%80%903-:-PharoThings-%E2%80%90-Seamless-%E2%80%90-TelePharo): 3 layers (hardware-agnostic domain → abstract driver → concrete protocol/FFI). Core in `PharoThings-Hardware-Core`. Two drivers: `ArduinoFirmataDriver` (serial, Firmata) and `RpiWiringPiDriver` (direct FFI). Baseline groups: `LocalDev` (default), `RemoteDev`, `RemoteDevServer`.
+- [How it works: Seamless](https://github.com/oliveiraallex/PharoThings/wiki/How-it-works-2%E2%80%903-:-PharoThings-%E2%80%90-Seamless-%E2%80%90-TelePharo): distributed transparent proxy built on Ghost (`GHObjectGhost`, `superclass: nil`), Basys (networking) and TostSerializer (serialization). Six transfer strategies — the one most relevant to this project is `defaultByValue` vs. `defaultByReference` (see section 9).
+- [How it works: TelePharo](https://github.com/oliveiraallex/PharoThings/wiki/How-it-works-3%E2%80%903-:-PharoThings-%E2%80%90-Seamless-%E2%80%90-TelePharo): orchestrates Seamless+Calypso for a remote IDE. Hijacks the server's `UIManager`. The remote Playground compiles locally and actually executes on the server via `withArgs:executeMethod:`.
 
 ---
 
 ## 3. Dependency tree and forks
 
-All the repositories below have been (or need to be) forked to the `oliveiraallex` account. The diagram shows the original owner (upstream) of each, the fork, and the real dependencies between packages (arrows = "requires/loads").
+All repositories below were forked to the `oliveiraallex` account to support porting work on `dev13` branches, with Pull Requests targeting the originals. The diagram shows the original owner (upstream) of each and the real dependencies between packages (arrows = "requires/loads").
 
 ```mermaid
 graph TD
-    subgraph upstream_pharo_iot["Upstream: pharo-iot (archived/sleeping org)"]
-        U_PT["pharo-iot/PharoThings"]
+    subgraph pharo_iot["pharo-iot"]
+        PT["PharoThings"]
+        FW["Firmata"]
+        WP["WiringPi"]
     end
 
-    subgraph upstream_pharo_ide["Upstream: pharo-ide"]
-        U_TP["pharo-ide/TelePharo"]
-        U_SL["pharo-ide/Seamless"]
-        U_GH["pharo-ide/Ghost"]
-        U_BS["pharo-ide/Basys"]
-        U_OS["pharo-ide/ObjectStatistics"]
-        U_TS["pharo-ide/TostSerializer"]
-        U_OT["pharo-ide/ObjectTravel"]
-        U_CY["pharo-ide/Calypso"]
-        U_RWL["pharo-ide/ReadWriteLock (not forked)"]
-        U_TCP["TCPServer (not forked, origin not reconfirmed)"]
+    subgraph pharo_ide["pharo-ide"]
+        TP["TelePharo"]
+        SL["Seamless"]
+        GH["Ghost"]
+        BS["Basys"]
+        TCP["TCPServer"]
+        RWL["ReadWriteLock"]
+        OS["ObjectStatistics"]
+        TS["TostSerializer"]
+        OT["ObjectTravel"]
+        CY["Calypso"]
     end
 
-    subgraph upstream_dionisiydk["Upstream: dionisiydk (original author of Calypso/TelePharo/Seamless)"]
-        U_MK["dionisiydk/Mocketry"]
-        U_SS["dionisiydk/StateSpecs"]
+    subgraph dionisiydk["dionisiydk"]
+        MK["Mocketry"]
+        SS["StateSpecs"]
     end
 
-    subgraph fork_oliveiraallex["Fork: oliveiraallex"]
-        F_PT["oliveiraallex/PharoThings : dev13-1"]
-        F_TP["oliveiraallex/TelePharo : dev13-1"]
-        F_SL["oliveiraallex/seamless : dev13-1"]
-        F_GH["oliveiraallex/Ghost : dev13-1"]
-        F_BS["oliveiraallex/Basys : dev13"]
-        F_OS["oliveiraallex/ObjectStatistics : dev13"]
-        F_TS["oliveiraallex/TostSerializer : dev13"]
-        F_OT["oliveiraallex/ObjectTravel : dev13"]
-        F_CY["oliveiraallex/Calypso : dev13-1"]
-        F_MK["oliveiraallex/Mocketry : dev13"]
-        F_SS["oliveiraallex/StateSpecs : dev13"]
-    end
-
-    U_PT -.fork.-> F_PT
-    U_TP -.fork.-> F_TP
-    U_SL -.fork.-> F_SL
-    U_GH -.fork.-> F_GH
-    U_BS -.fork.-> F_BS
-    U_OS -.fork.-> F_OS
-    U_TS -.fork.-> F_TS
-    U_OT -.fork.-> F_OT
-    U_CY -.fork.-> F_CY
-    U_MK -.fork.-> F_MK
-    U_SS -.fork.-> F_SS
-
-    F_PT -->|requires| F_TP
-    F_TP -->|requires Calypso packages| F_CY
-    F_TP -->|requires| F_SL
-    F_TP -->|requires| F_SS
-    F_SL -->|requires| F_BS
-    F_SL -->|requires| F_GH
-    F_SL -->|requires| U_RWL
-    F_SL -->|requires| F_TS
-    F_SL -->|optionally requires Logging| F_OS
-    F_SL -->|requires for tests| F_MK
-    F_BS -->|requires| U_TCP
-    F_BS -->|requires| F_MK
-    F_OS -->|requires| F_SS
-    F_OS -->|requires| F_MK
-    F_TS -->|requires| F_SS
-    F_TS -->|requires| F_OT
-    F_OT -->|requires, confirmed| F_SS
+    PT -->|requires| TP
+    PT -->|requires| FW
+    PT -->|requires| WP
+    TP -->|requires| SL
+    TP -->|requires| CY
+    TP -->|requires| SS
+    SL -->|requires| GH
+    SL -->|requires| BS
+    SL -->|requires| RWL
+    SL -->|requires| TS
+    SL -->|optionally| OS
+    SL -->|tests| MK
+    BS -->|requires| TCP
+    BS -->|tests| MK
+    TS -->|requires| SS
+    TS -->|requires| OT
+    OT -->|requires| SS
+    OS -->|requires| SS
+    OS -->|tests| MK
 ```
 
 ### 3.1 Per-repository status table
@@ -338,3 +314,5 @@ The old contradiction recorded in earlier versions of this document — `Baselin
 - Extensions on native classes never edit the native class in place — always an extension method isolated in the responsible fork's package, protocol `*Package-Name`.
 - Nothing goes into a deliverable without being checked against disk or the live image in this or an explicitly recorded earlier session — never inherited as fact just because a document stated it before. Where that wasn't possible, the item is marked as pending verification rather than restated as certain.
 - `pharo-ide/Calypso` is built to measure for TelePharo, not a generic dependency — every decision about keeping, dropping, or reconstructing a class from external Calypso must take this into account before assuming "native already covers it" (section 5).
+
+*This document was generated using AI assistance. Created, manual reviewed and adjusted by: Allex OLIVEIRA*
